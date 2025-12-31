@@ -1,0 +1,230 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Patron {
+  patronId           Int    @id @default(autoincrement())
+  patronEmail        String   @unique
+  patronPassword     String   
+  patronFirstName    String
+  patronLastName     String
+  
+  isStudent          Boolean  @default(false)
+  isFaculty          Boolean  @default(false)
+  isActive           Boolean  @default(true)
+
+  patronCreatedAt    DateTime @default(now())
+  patronUpdatedAt    DateTime @updatedAt
+
+  studentProfile     Student?
+  facultyProfile     Faculty?
+
+  // Relations to borrowing and reservation history
+  borrowedItems      Transaction[]
+  reservations       Reservation[]
+  fines              Fine[]
+  notifications      Notification[]
+}
+
+model Admin {
+  adminId       Int    @id @default(autoincrement())
+  updatedSettings LibrarySettings[]
+  adminEmail    String   @unique
+  adminPassword String
+  adminFirstName String
+  adminLastName  String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Librarian {
+  librarianId       Int    @id @default(autoincrement())
+  librarianEmail    String   @unique
+  librarianPassword String
+  librarianFirstName String
+  librarianLastName  String
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  
+  // Librarians can process transactions
+  processedTransactions Transaction[]
+}
+
+model Student {
+  studentId                 Int    @id @default(autoincrement())
+  studentDepartment         String?
+  studentSemester           Int?
+  studentRollNo             Int?
+  studentEnrollmentNumber   Int?   @unique
+  studentProfileImage       String?
+  studentYear               Int?
+
+  patron                      Patron @relation(fields: [patronId], references: [patronId])
+  patronId                    Int @unique
+}
+
+model Faculty {
+  facultyId                 Int    @id @default(autoincrement())
+  facultyDepartment         String?
+  facultyProfileImage       String?
+  facultyDesignation        String?
+
+  patron                      Patron @relation(fields: [patronId], references: [patronId])
+  patronId                    Int @unique
+}
+
+model Category {
+  categoryId    Int    @id @default(autoincrement())
+  categoryName  String @unique
+  description   String?
+  isActive      Boolean @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items         Item[]
+}
+
+model Item {
+  itemId           Int    @id @default(autoincrement())
+  title            String   @unique
+  author           String
+  isbn             String?
+  subject          String?
+  keywords         String?
+  itemType         String
+  price            Float
+  imageUrl         String?
+  totalCopies      Int        @default(1)
+  availableCopies  Int        @default(1)
+  isVisible        Boolean    @default(true)
+  description      String?
+  publicationYear  Int?
+  publisher        String?
+  language         String?    @default("English")
+  location         String?    // Shelf location
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  // Relations
+  category         Category?  @relation(fields: [categoryId], references: [categoryId])
+  categoryId       Int?
+  
+  transactions     Transaction[]
+  reservations     Reservation[]
+}
+
+model Transaction {
+  transactionId Int    @id @default(autoincrement())
+  borrowedAt    DateTime  @default(now())
+  returnedAt    DateTime?
+  dueDate       DateTime
+  isReturned    Boolean   @default(false)
+  finePaid      Float?    @default(0)
+  notes         String?
+
+  item          Item      @relation(fields: [itemId], references: [itemId])
+  itemId        Int
+
+  patron        Patron    @relation(fields: [patronId], references: [patronId])
+  patronId      Int
+
+  // Track who processed the transaction
+  processedBy   Librarian? @relation(fields: [processedById], references: [librarianId])
+  processedById Int?
+
+  // Fine calculation
+  fines         Fine[]
+}
+
+model Reservation {
+  reservationId  Int    @id @default(autoincrement())
+  reservedAt     DateTime  @default(now())
+  expiresAt      DateTime  // When reservation expires
+  isActive       Boolean   @default(true)
+  
+  // Relation to Item
+  item           Item      @relation(fields: [itemId], references: [itemId])
+  itemId         Int
+
+  patron         Patron    @relation(fields: [patronId], references: [patronId])
+  patronId       Int
+
+  @@unique([itemId, patronId])
+}
+
+model Fine {
+  fineId         Int    @id @default(autoincrement())
+  amount         Float
+  reason         String  // "overdue", "damage", "lost"
+  isPaid         Boolean @default(false)
+  paidAt         DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  patron         Patron    @relation(fields: [patronId], references: [patronId])
+  patronId       Int
+
+  transaction    Transaction? @relation(fields: [transactionId], references: [transactionId])
+  transactionId  Int?
+}
+
+model Notification {
+  notificationId Int    @id @default(autoincrement())
+  title          String
+  message        String
+  type           String  // "overdue", "reservation", "general"
+  isRead         Boolean @default(false)
+  createdAt      DateTime @default(now())
+
+  patron         Patron    @relation(fields: [patronId], references: [patronId])
+  patronId       Int
+}
+
+model LibrarySettings {
+  librarySettingsId   Int      @id @default(1)
+  borrowingLimit      Int      @default(5)
+  loanPeriodDays      Int      @default(14)
+  finePerDay          Float    @default(1.0)
+  maxFineAmount       Float    @default(50.0)
+  reservationExpiryDays Int    @default(7)
+  libraryName         String   @default("Library Management System")
+  libraryAddress      String?
+  libraryPhone        String?
+  libraryEmail        String?
+  updatedAt           DateTime @updatedAt
+
+  // Relation to the Admin who last updated the settings
+  updatedBy           Admin?   @relation(fields: [updatedByAdminId], references: [adminId])
+  updatedByAdminId    Int?
+}
+
+model AuditLog {
+  auditId        Int    @id @default(autoincrement())
+  action         String  // "create", "update", "delete", "login", "logout"
+  tableName      String  // Which table was affected
+  recordId       Int?    // ID of the affected record
+  oldValues      String? // JSON string of old values
+  newValues      String? // JSON string of new values
+  userId         Int?    // ID of user who performed action
+  userType       String? // "admin", "librarian", "patron"
+  ipAddress      String?
+  userAgent      String?
+  createdAt      DateTime @default(now())
+}
+
+
